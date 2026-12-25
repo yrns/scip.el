@@ -102,11 +102,16 @@ SYMBOL is the symbol string.  DOCUMENTATION is the markdown documentation
 as a single string.  KIND is a SCIP symbol kind number (see
 `scip-rust-symbol-kind-name').  RELATIONSHIPS is a list of plists with
 keys :symbol, :is-reference, :is-implementation, :is-type-definition and
-:is-definition."
+:is-definition.  DISPLAY-NAME is the short display name, SIGNATURE the
+type signature text (when the indexer provides one) and ENCLOSING-SYMBOL
+the symbol of the enclosing scope."
   symbol
   documentation
   kind
-  relationships)
+  relationships
+  display-name
+  signature
+  enclosing-symbol)
 
 (defconst scip-rust--role-definition #x1
   "Symbol role bit: the symbol is defined at this occurrence.")
@@ -402,7 +407,10 @@ entry in an object with a `text' field, which is accepted too."
    :documentation (scip-rust--parse-documentation (alist-get 'documentation object))
    :kind (or (alist-get 'kind object) 0)
    :relationships (mapcar #'scip-rust--parse-relationship
-                          (alist-get 'relationships object))))
+                          (alist-get 'relationships object))
+   :display-name (alist-get 'display_name object)
+   :signature (alist-get 'text (alist-get 'signature_documentation object))
+   :enclosing-symbol (alist-get 'enclosing_symbol object)))
 
 (defun scip-rust--parse-document (object)
   "Parse document JSON OBJECT into a `scip-document'."
