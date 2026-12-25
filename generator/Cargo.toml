@@ -1,0 +1,9 @@
+[package]
+name = "scip-gen"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+protobuf = "=3.7.2"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+scip = "0.10.0"
