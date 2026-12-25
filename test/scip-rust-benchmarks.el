@@ -2,6 +2,8 @@
 
 ;; Run from the repository root:
 ;;   emacs --batch -L . -L test -l test/scip-rust-benchmarks.el
+;; To benchmark an existing SCIP JSON index instead of the synthetic one:
+;;   SCIP_BENCH_INDEX=/path/to/index.json emacs --batch -L . -L test -l test/scip-rust-benchmarks.el
 ;;
 ;; Builds a synthetic medium-sized SCIP index and measures:
 ;; - JSON parsing (`scip-rust-parse-index-file')
@@ -12,6 +14,7 @@
 ;;; Code:
 
 (require 'scip-rust-index)
+(require 'scip-rust-xref)
 (require 'sqlite)
 
 (defconst scip-rust-bench--file-count 150
@@ -76,6 +79,22 @@
              (gethash symbol (scip-document-symbols document)))
            (scip-index-documents index)))
 
+(defun scip-rust-bench--top-symbol (index)
+  "Return the symbol with the most occurrences in INDEX."
+  (let ((counts (make-hash-table :test #'equal))
+        (top nil)
+        (top-count 0))
+    (maphash (lambda (_path document)
+               (dolist (occurrence (scip-document-occurrences document))
+                 (let ((symbol (scip-occurrence-symbol occurrence)))
+                   (when symbol
+                     (let ((count (1+ (gethash symbol counts 0))))
+                       (puthash symbol count counts)
+                       (when (> count top-count)
+                         (setq top symbol top-count count)))))))
+             (scip-index-documents index))
+    top))
+
 (defun scip-rust-bench--sqlite-insert (db index)
   "Insert all rows of INDEX into DB."
   (sqlite-execute db "DELETE FROM documents")
@@ -126,13 +145,17 @@
         (list :insert insert-time :query query-time :hash hash-time :symbol symbol)))))
 
 (let* ((root (file-name-as-directory (make-temp-file "scip-rust-bench-" t)))
-       (json-file (scip-rust-bench--make-json root))
+       (json-file (or (getenv "SCIP_BENCH_INDEX")
+                      (scip-rust-bench--make-json root)))
        (json-size (float (nth 7 (file-attributes json-file)))))
-  (message "Synthetic index: %d files, %d occurrences, %d symbols, %.1f MB JSON"
-           scip-rust-bench--file-count
-           (* scip-rust-bench--file-count scip-rust-bench--occurrences-per-file)
-           (* scip-rust-bench--file-count scip-rust-bench--symbols-per-file)
-           (/ json-size 1000000.0))
+  (make-directory (expand-file-name ".scip" root) t)
+  (if (getenv "SCIP_BENCH_INDEX")
+      (message "Benchmark index: %s (%.1f MB)" json-file (/ json-size 1000000.0))
+    (message "Synthetic index: %d files, %d occurrences, %d symbols, %.1f MB JSON"
+             scip-rust-bench--file-count
+             (* scip-rust-bench--file-count scip-rust-bench--occurrences-per-file)
+             (* scip-rust-bench--file-count scip-rust-bench--symbols-per-file)
+             (/ json-size 1000000.0)))
   (scip-rust-parse-index-file json-file) ; warm up
   (let* ((json-time (scip-rust-bench--time (lambda () (scip-rust-parse-index-file json-file))))
          (index (scip-rust-parse-index-file json-file))
@@ -159,12 +182,18 @@
       (message "Cache round trip: %S"
                (and (scip-index-p read-back)
                     (= (hash-table-count (scip-index-documents read-back))
-                       scip-rust-bench--file-count))))
+                       (hash-table-count (scip-index-documents index))))))
     (let* ((db-file (expand-file-name ".scip/index.sqlite" root))
            (result (scip-rust-bench--sqlite index db-file)))
       (message "SQLite insert: %8.3f s" (plist-get result :insert))
       (message "SQLite query: %8.4f s / 200 lookups" (plist-get result :query))
-      (message "Hash lookup:  %8.4f s / 200 lookups" (plist-get result :hash))))
+      (message "Hash lookup:  %8.4f s / 200 lookups" (plist-get result :hash)))
+    (let* ((top (scip-rust-bench--top-symbol index))
+           (query-time (scip-rust-bench--time
+                        (lambda ()
+                          (scip-rust--symbol-xref-items index top 'reference))
+                        1)))
+      (message "Backend references query for %S: %.2f s" top query-time)))
   (delete-directory root t))
 
 ;;; scip-rust-benchmarks.el ends here
