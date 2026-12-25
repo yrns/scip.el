@@ -9,7 +9,7 @@ A detailed, phased implementation plan for building an SCIP (Semantic Code Intel
 The system consists of four layers:
 
 1. **Indexer Orchestration (Emacs Lisp):** Locates `rust-analyzer`, triggers `scip` generation, watches for changes, and manages the index lifecycle.
-2. **Index Storage & Query Engine (Emacs Lisp):** Parses the binary SCIP protobuf output into an in-memory data structure optimized for fast lookup by symbol, file, and position. A persistent cache (e.g., a serialized hash table or SQLite via `emacsql`) can accelerate startup.
+2. **Index Storage & Query Engine (Emacs Lisp):** Parses the binary SCIP protobuf output into an in-memory data structure optimized for fast lookup by symbol, file, and position. A persistent cache (e.g., a serialized hash table or SQLite via Emacs 29+'s built-in `sqlite` library) can accelerate startup.
 3. **Xref Backend (Emacs Lisp):** Implements the `xref` generic functions (`xref-backend-definitions`, `xref-backend-references`, etc.) to serve navigation queries from the SCIP index.
 4. **Extended Feature Layer (Emacs Lisp):** Adds commands for SCIP-only capabilities such as hover documentation, trait implementation discovery, and symbol kind filtering.
 
@@ -74,6 +74,17 @@ Define `cl-defstruct` types that mirror the SCIP schema:
 ```
 
 The `symbols` hash table inside each document allows O(1) lookup of symbol metadata by the symbol string carried in an occurrence.
+
+### 2.4. Persistent Storage (SQLite, Emacs 29+)
+
+Emacs 29+ ships a built-in SQLite Lisp interface (`sqlite.el` with native
+functions; guard with `sqlite-available-p` for builds without SQLite
+support).  If index loading or memory usage becomes a problem (see the M5
+benchmarks), the index can be kept in SQLite instead of re-parsed JSON on
+every start: tables for documents, occurrences and symbols, indexed by
+symbol and by file/range, repopulated on each regeneration.  Adopting
+SQLite raises the minimum Emacs version to 29; the JSON + in-memory design
+remains the default until then.
 
 ---
 
