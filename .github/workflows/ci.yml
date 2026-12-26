@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  emacs:
+    name: Emacs Lisp
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install Emacs
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes emacs-nox
+      - name: Byte-compile Emacs Lisp
+        run: |
+          shopt -s nullglob
+          files=(*.el)
+          if ((${#files[@]})); then
+            emacs --batch -Q -L . -f batch-byte-compile "${files[@]}"
+          fi
+      - name: Run ERT tests
+        run: |
+          if [[ -f test/scip-rust-tests.el ]]; then
+            emacs --batch -Q -L . -L test -l test/scip-rust-tests.el
+          else
+            shopt -s nullglob
+            tests=(test/*-test.el)
+            if ((${#tests[@]})); then
+              for test_file in "${tests[@]}"; do
+                emacs --batch -Q -L . -L test -l "$test_file"
+              done
+            else
+              echo "No ERT tests found; skipping."
+            fi
+          fi
+  rust:
+    name: Rust generator
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install Rust
+        if: hashFiles('generator/Cargo.toml') != ''
+        uses: dtolnay/rust-toolchain@stable
+      - name: Test generator
+        if: hashFiles('generator/Cargo.toml') != ''
+        run: cargo test --locked --manifest-path generator/Cargo.toml
